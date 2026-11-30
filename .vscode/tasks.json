@@ -1,0 +1,39 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Check environment",
+      "type": "shell",
+      "command": "make check",
+      "problemMatcher": []
+    },
+    {
+      "label": "All tests",
+      "type": "shell",
+      "command": "make test",
+      "problemMatcher": [],
+      "group": {
+        "kind": "test",
+        "isDefault": true
+      }
+    },
+    {
+      "label": "Cache tests",
+      "type": "shell",
+      "command": "make test-cache",
+      "problemMatcher": []
+    },
+    {
+      "label": "Concurrency tests",
+      "type": "shell",
+      "command": "make test-concurrency",
+      "problemMatcher": []
+    },
+    {
+      "label": "Run HTTP API",
+      "type": "shell",
+      "command": "make run",
+      "problemMatcher": []
+    }
+  ]
+}
