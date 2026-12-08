@@ -1,34 +1,74 @@
 package interview;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
 
 class HelperRegressionTest {
-    @Test
-    void keyIncludesBothCurrencies() {
-        assertNotEquals(Helpers.storageKey(new Pair("EUR", "USD")),
-                Helpers.storageKey(new Pair("EUR", "GBP")));
-    }
+  @Test
+  void TestStorageKey_WhenTargetCurrenciesDiffer_ShouldReturnDifferentKeys() {
 
-    @Test
-    void keyDirectionAndStability() {
-        Pair pair = new Pair("EUR", "USD");
-        assertNotEquals(Helpers.storageKey(pair), Helpers.storageKey(new Pair("USD", "EUR")));
-        assertEquals(Helpers.storageKey(pair), Helpers.storageKey(pair));
-    }
+    // Arrange
+    Pair eurUsd = new Pair("EUR", "USD");
+    Pair eurGbp = new Pair("EUR", "GBP");
 
-    @Test
-    void ttlExactExpiry() {
-        Instant expiry = Instant.parse("2026-01-01T12:01:00Z");
-        assertFalse(Helpers.isFresh(new CacheEntry(1.1, expiry), expiry));
-    }
+    // Act
+    String eurUsdKey = Helpers.storageKey(eurUsd);
+    String eurGbpKey = Helpers.storageKey(eurGbp);
 
-    @Test
-    void ttlPositiveAndNegative() {
-        Instant expiry = Instant.parse("2026-01-01T12:01:00Z");
-        CacheEntry entry = new CacheEntry(1.1, expiry);
-        assertTrue(Helpers.isFresh(entry, expiry.minusNanos(1)));
-        assertFalse(Helpers.isFresh(entry, expiry.plusNanos(1)));
-    }
+    // Assert
+    assertNotEquals(eurUsdKey, eurGbpKey);
+  }
+
+  @Test
+  void TestStorageKey_WhenPairIsReversedOrRepeated_ShouldReturnStableDirectionalKey() {
+
+    // Arrange
+    Pair pair = new Pair("EUR", "USD");
+    Pair reverse = new Pair("USD", "EUR");
+
+    // Act
+    String forwardKey = Helpers.storageKey(pair);
+    String reverseKey = Helpers.storageKey(reverse);
+    String firstRepeatedKey = Helpers.storageKey(pair);
+    String secondRepeatedKey = Helpers.storageKey(pair);
+
+    // Assert
+    assertNotEquals(forwardKey, reverseKey);
+    assertEquals(firstRepeatedKey, secondRepeatedKey);
+  }
+
+  @Test
+  void TestIsFresh_WhenNowEqualsExpiry_ShouldReturnFalse() {
+
+    // Arrange
+    Instant expiry = Instant.parse("2026-01-01T12:01:00Z");
+    CacheEntry entry = new CacheEntry(1.1, expiry);
+
+    // Act
+    boolean fresh = Helpers.isFresh(entry, expiry);
+
+    // Assert
+    assertFalse(fresh);
+  }
+
+  @Test
+  void TestIsFresh_WhenNowIsBeforeOrAfterExpiry_ShouldReflectExpiryBoundary() {
+
+    // Arrange
+    Instant expiry = Instant.parse("2026-01-01T12:01:00Z");
+    CacheEntry entry = new CacheEntry(1.1, expiry);
+
+    // Act
+    boolean freshBeforeExpiry = Helpers.isFresh(entry, expiry.minusNanos(1));
+    boolean freshAfterExpiry = Helpers.isFresh(entry, expiry.plusNanos(1));
+
+    // Assert
+    assertTrue(freshBeforeExpiry);
+    assertFalse(freshAfterExpiry);
+  }
 }

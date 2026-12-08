@@ -2,4 +2,5 @@ package interview;
 
 import java.time.Instant;
 
-record CacheEntry(double rate, Instant expiresAt) {}
+/** A cached exchange rate and its expiration timestamp. */
+public record CacheEntry(double rate, Instant expiresAt) {}
