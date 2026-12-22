@@ -20,15 +20,7 @@
     "vscode": {
       "extensions": [
         "vscjava.vscode-java-pack"
-      ],
-      "settings": {
-        "java.configuration.updateBuildConfiguration": "automatic",
-        "java.compile.nullAnalysis.mode": "disabled",
-        "[java]": {
-          "editor.defaultFormatter": "redhat.java",
-          "editor.formatOnSave": true
-        }
-      }
+      ]
     }
   },
   "postCreateCommand": "bash .devcontainer/setup.sh",
