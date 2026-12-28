@@ -1,139 +1,117 @@
-# Exchange Rate Cache — Java — 60 minutes
+# Exchange Rate Cache — Java (60 minutes)
 
-Implement a service that reduces calls to an external exchange rate provider.
+This service displays exchange rates to users. Calling the external provider on every request
+adds latency and cost. Reduce those calls by caching recent rates and sharing provider calls
+between concurrent requests. Money transfers are outside the scope of the exercise.
 
-1. Read the [interview specification](#interview-specification).
-2. Implement `getRate`, state, and synchronization in [Service.java](src/main/java/interview/Service.java).
-3. Read the existing methods in [Helpers.java](src/main/java/interview/Helpers.java) and fix them if needed.
-4. Run the tests and explain your solution.
+## What to implement
 
-The starter provides the HTTP API, currency normalization, rate types and interfaces, a provider
-with sample data, a clock, a TTL parameter, and all 14 tests. Runtime dependencies use the Java
-standard library.
+Implement this method in [Service.java](src/main/java/interview/Service.java).
 
-The exercise and rate interfaces live in `interview`. The [HTTP adapter](src/main/java/interview/adapter/http)
-and [fixture provider](src/main/java/interview/adapter/provider) depend on the core.
-[`Main.java`](src/main/java/interview/Main.java) wires them together.
+```java
+public double getRate(Pair pair)
+```
 
-## Interview specification
+The result is the number of units of the target currency per unit of the source currency.
+For `new Pair("EUR", "USD")`, a rate of `1.10` means that 1 EUR corresponds to 1.10 USD.
 
-### The problem
+1. Add in-memory cache state and synchronization to `Service` and initialize them in its
+   constructor. Fetch rates through the supplied `RateProvider`.
+2. Review the two methods in [Helpers.java](src/main/java/interview/Helpers.java) and fix them
+   if needed. Preserve their signatures.
 
-Our service displays exchange rates to users. Currently, every request calls an external exchange
-rate provider. Responses can be slow, and each call costs money.
+The starter provides rate types and interfaces, a `Clock`, a TTL as a `Duration`, currency
+normalization, a [sample provider](src/main/java/interview/adapter/provider), an
+[HTTP adapter](src/main/java/interview/adapter/http), and the
+[application entry point](src/main/java/interview/Main.java). Choose how to organize the service implementation.
 
-Reduce the number of provider calls by reusing recently fetched rates and sharing work between
-concurrent requests. The rates are used for display to users. Calculating or executing money
-transfers is outside the scope of this service.
+## Expected behavior
 
-### What to implement
-
-Implement `double getRate(Pair pair)` in [Service.java](src/main/java/interview/Service.java).
-
-The method returns the exchange rate from `pair.from()` to `pair.to()`, expressed as units of
-the target currency per unit of the source currency. For example, with `new Pair("EUR", "USD")`,
-EUR/USD = 1.10 means that 1 EUR corresponds to 1.10 USD.
-
-Implement in-memory rate storage and synchronization. Start with `getRate`, the `Service`
-fields, and constructor initialization. Read the two existing methods in `Helpers.java` and fix
-them if necessary. Preserve their signatures. Choose the internal organization of your solution.
-
-### Expected behavior
-
-1. If a fresh rate exists for the pair, return it without calling the provider.
-2. If the rate is missing or expired, fetch a new rate from the provider, cache it, and return it.
-3. TTL starts after a successful provider response. An entry is already expired at the exact
+1. Return a fresh cached rate without calling the provider.
+2. When a rate is missing or expired, fetch a new rate, cache it, and return it.
+3. Start the TTL when the provider successfully returns a rate. An entry expires at the exact
    expiration time.
-4. Currency pairs are independent and directional. EUR/USD, EUR/GBP, and USD/EUR are separate
-   entries. Fetch the reverse rate separately from the provider.
-5. For identical currencies, return 1 without calling the provider.
-6. If the provider fails, propagate its exception, either directly or as a preserved cause. Cache
-   only successful responses. Propagate the failure even when an expired rate exists, and allow the
-   next request to retry.
-7. The service must support concurrent calls safely. Concurrent requests for the same pair, with no
-   fresh cached rate, share one provider call and receive its result or exception.
-8. A slow request for one pair must allow other pairs to proceed independently. After an error, all
-   waiting requests finish, and the pair remains available for retry.
+4. Treat currency pairs as directional and independent. EUR/USD, EUR/GBP, and USD/EUR are
+   separate cache entries. Fetch the reverse rate separately from the provider.
+5. For identical currencies, return `1` without calling the provider.
+6. If the provider fails, propagate the exception directly or preserve it as the cause.
+   Cache only successful rates. Propagate the failure even if an expired rate exists, and allow
+   the next request to retry.
+7. Make concurrent calls safe. Concurrent requests for the same pair with no fresh cached rate
+   share one provider call and receive its result or exception.
+8. A slow provider call for one pair must allow other pairs to proceed independently. When a
+   shared call fails, all waiting requests must finish and the pair must remain available for retry.
 
-### Examples
+## Examples
 
-The examples use a TTL of 60 seconds.
+### Caching and expiration
 
-#### Caching and expiration
+With a TTL of 60 seconds, an EUR/USD rate of `1.10` returned by the provider at 12:00:02 expires
+at 12:01:02. At 12:00:30, return `1.10` from the cache. At exactly 12:01:02, fetch and cache
+a new rate.
 
-- First EUR/USD request. The provider returns 1.10 at 12:00:02. The rate is valid until 12:01:02.
-- Request at 12:00:30. Return 1.10 from the cache without calling the provider.
-- Request at exactly 12:01:02. Fetch the rate again. If the provider returns 1.12, cache and return
-  1.12.
+### Concurrent requests
 
-#### Concurrent requests
+Ten requests for EUR/USD arrive while the rate is missing. All ten share one provider call.
+While that call is in progress, an EUR/GBP request can proceed independently.
 
-- EUR/USD is missing from the cache. Ten EUR/USD requests arrive concurrently.
-- Call the provider once. All ten requests receive the result of that call.
-- While EUR/USD is waiting for a response, EUR/GBP can proceed independently.
+### Provider errors
 
-#### Error handling
+When a shared call fails, every waiting request receives the exception. The next request calls
+the provider again and caches the result if it succeeds.
 
-- The provider call fails. Every request waiting for that call receives the error.
-- The next request calls the provider again. If it succeeds, cache the returned rate.
+## Assumptions
 
-### Assumptions
-
-- The service runs in one process and keeps its cache in memory.
-- Input currency codes are already valid and uppercase, for example EUR and USD. TTL is positive.
-- The provider returns a finite, positive rate or throws `RateException` and always completes its
-  call. Use `double` for the rate. `Clock` and `Duration` are supplied through the `Service`
-  constructor.
+- The service runs in one process and keeps the cache in memory.
+- Currency codes are valid and uppercase. The TTL is positive.
+- The provider always completes and returns a finite, positive `double` or throws `RateException`.
 - Requests are never canceled and worker threads are never interrupted in the required scenarios.
-  Independent cancellation of waiting clients and a timeout for the shared call are outside the
-  implementation scope of this interview.
-- Use the Java 21 standard library for the implementation. Standard synchronization primitives and
-  `java.util.concurrent` are allowed. Implement caching and request coalescing yourself without a
-  ready-made cache or single-flight library. The project uses JUnit 5 for tests.
-- Background cleanup, Redis, and coordination between multiple service instances are outside the
-  required scope.
+  Cancellation of individual waiting requests and timeouts for shared calls are outside the exercise scope.
+- Use the Java 21 standard library. You may use `java.util.concurrent` and standard synchronization
+  primitives. Implement caching and request coalescing without a ready-made cache or single-flight library.
+- Background cleanup, Redis, and coordination across multiple service instances are outside the
+  exercise scope.
 
-### Verifying your solution
+## Setup
 
-Demonstrate cache behavior, the TTL boundary, error handling, and concurrent requests. Use the
-project tests and add your own if needed. Run `make test` to execute all 14 tests. Explain how your
-synchronization prevents races and publishes results to waiting threads.
+Use JDK 21 and Maven 3.8.7 or newer. In Codespaces, Java and Maven are configured automatically.
+Open your assigned copy on GitHub and choose **Code → Codespaces → Create codespace**. Initial
+setup downloads the build dependencies.
 
-Be ready to explain your state and synchronization design, its limitations, and what you would
-change as load grows.
+Run `make check` before the interview to verify the environment and HTTP adapter.
 
-## Commands
+## Verify your solution
+
+Run `make test` after implementing the service. Then start the application and verify the rate
+endpoint before you finish the interview. Be ready to explain how you store and synchronize
+state, the limitations of your approach, and what you would change as load grows.
 
 | Command | Purpose |
 |---|---|
-| `make check` | Environment and HTTP adapter. Two checks pass on the starter. |
-| `make test` | All 14 tests |
-| `make test-cache` | Cache, pairs, TTL, and errors |
-| `make test-concurrency` | Shared calls and independent pairs |
-| `make test-helpers` | Helper regression tests |
-| `make run` | API on port 8080. Stop with Ctrl+C. |
-| `make demo` | In-process API demo |
+| `make check` | Verify the environment and HTTP adapter |
+| `make test` | Run the full JUnit suite |
+| `make test-cache` | Test caching, currency pairs, TTL, and provider errors |
+| `make test-concurrency` | Test shared requests and independent currency pairs |
+| `make test-helpers` | Run helper regression tests |
+| `make run` | Start the HTTP API on port 8080. Press Ctrl+C to stop it. |
+| `make demo` | Run the in-process API demo |
 
-## Codespaces
+On the starter code, four tests pass and ten fail as expected. If Make is unavailable, use
+`mvn -B -Dtest=EnvironmentTest test` for the environment check and `mvn -B test` for the full suite.
 
-Open [a new Codespace](https://codespaces.new/Djenchik/exchange-rate-cache-interview-java)
-and choose **Create new codespace**. You need access to this private repository or your assigned copy.
-Java 21, Maven, and editor tools are configured automatically. Initial setup downloads the build dependencies.
-Open Terminal → New Terminal and run `make check` before the timed interview.
+### Try the HTTP API
 
-On the starter code, four tests pass and ten fail as expected. Functional failures are the exercise.
-Implement the solution during the interview.
+Start the API with `make run` or `mvn -B compile exec:java -Dexec.args=--serve`. In a second
+terminal, run the command below. In Codespaces, you can also open the forwarded port through
+**Ports → 8080 → Open in Browser** and navigate to the rate endpoint.
 
-After `make run`, choose Ports → 8080 → Open in Browser. `/health` returns 200.
-`/rate?from=EUR&to=USD` returns 501 before implementation and 200 with a working service.
-From the terminal, run `curl 'http://localhost:8080/rate?from=EUR&to=USD'`.
-Use F5 with the **HTTP API** launch configuration for debugging.
+```sh
+curl -i 'http://localhost:8080/rate?from=EUR&to=USD'
+```
 
-Save your work in your assigned project copy. Stopping a Codespace preserves files.
-Deleting it removes changes that have not been published to GitHub.
+Verify that the rate endpoint returns HTTP 200 and an exchange rate. On the starter code it
+returns HTTP 501. The `/health` endpoint returns HTTP 200. To debug in VS Code, press F5 and
+use the **HTTP API** launch configuration.
 
-## Local setup
-
-Use JDK 21 and Maven 3.8.7 or newer. Without make, run `mvn -B test` or
-`mvn -B -Dtest=EnvironmentTest test` to check the environment.
-Tests exercise real threads. Review synchronization as well as the test results.
+Save your work in your assigned copy. Stopping a Codespace preserves its files. Deleting it
+discards changes you have yet to push to GitHub.
